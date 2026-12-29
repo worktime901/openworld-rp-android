@@ -385,7 +385,7 @@ public class GameRenderer implements GLSurfaceView.Renderer {
             float rad = (float) Math.toRadians(carYawDeg);
             float[] moved = moveWithCollision(carX, carZ,
                     (float) Math.sin(rad) * carSpeed * dt,
-                    Math.cos(rad) * carSpeed * dt, 1.35f);
+                    (float) Math.cos(rad) * carSpeed * dt, 1.35f);
             carX = moved[0];
             carZ = moved[1];
             wheelSpinDeg += carSpeed * dt * 57.29578f / 0.35f;
@@ -399,7 +399,7 @@ public class GameRenderer implements GLSurfaceView.Renderer {
             float rad = (float) Math.toRadians(playerYawDeg);
             float[] moved = moveWithCollision(playerX, playerZ,
                     (float) Math.sin(rad) * playerSpeed * dt,
-                    Math.cos(rad) * playerSpeed * dt, 0.5f);
+                    (float) Math.cos(rad) * playerSpeed * dt, 0.5f);
             playerX = moved[0];
             playerZ = moved[1];
         }
