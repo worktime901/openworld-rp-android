@@ -15,7 +15,7 @@ on:
 
 env:
   GODOT_VERSION: "4.3"
-  GODOT_FULL_VERSION: "4.3.stable"
+  GODOT_FULL_VERSION: "4.3-stable"  # used in release asset filenames; templates *dir* stays 4.3.stable
 
 jobs:
   build-apk:
