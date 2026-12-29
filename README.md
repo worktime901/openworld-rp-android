@@ -117,6 +117,7 @@ ArtSource/              Исходники моделей (.obj), импорт �
 - **Скачать пакет игры (исходники):** со страницы релиза на GitHub —
   https://github.com/worktime901/openworld-rp-android/releases (zip-архив исходного кода).
 - **Собрать APK:** на Windows с UE 5.4 + Android SDK/NDK просто запустите **`BuildAndroid.bat`** в корне проекта —
+- **APK через GitHub Actions:** воркфлоу `.github/workflows/build-android-apk.yml` собирает APK на вашем Windows-ПК с UE 5.4 (self-hosted runner) и публикует его как artifact запуска. Подробно: [Docs/GITHUB_ACTIONS_RU.md](Docs/GITHUB_ACTIONS_RU.md).
   он сгенерирует проект, соберёт модуль и отпакует Shipping APK в `Build\AndroidAPK\`.
   Готовый `.apk` нельзя положить в релиз из облака: сборка UE требует лицензионного движка и Android SDK на вашей машине.
 

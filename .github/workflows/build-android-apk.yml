@@ -1,0 +1,118 @@
+name: Build Android APK (UE5 self-hosted)
+
+# Builds the Android APK on YOUR Windows PC with Unreal Engine 5.4 installed,
+# driven by GitHub Actions through a self-hosted runner.
+# GitHub-hosted runners cannot build UE5 Android projects: they have no
+# Unreal Engine installed (and Epic's official containers only target Linux).
+# Setup (once, ~10 minutes): Docs/GITHUB_ACTIONS_RU.md
+
+on:
+  workflow_dispatch:
+    inputs:
+      configuration:
+        description: 'Build configuration'
+        required: true
+        default: 'Shipping'
+        type: choice
+        options:
+          - Shipping
+          - Development
+      map_path:
+        description: 'Cooked map'
+        required: true
+        default: '/Game/Maps/MainCity'
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-android-apk
+  cancel-in-progress: false
+
+jobs:
+  build-apk:
+    name: Build Android APK
+    runs-on: [self-hosted, Windows]
+    timeout-minutes: 240
+    env:
+      BUILD_CONFIGURATION: ${{ inputs.configuration }}
+      MAP_PATH: ${{ inputs.map_path }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Locate Unreal Engine
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $candidates = @(
+            $env:UE_ROOT,
+            'C:\Program Files\Epic Games\UE_5.4',
+            'C:\Program Files\Epic Games\UE_5.5',
+            'C:\Program Files\Epic Games\UE_5.6',
+            'D:\Program Files\Epic Games\UE_5.4',
+            'D:\UE_5.4'
+          ) | Where-Object { $_ }
+          $found = $null
+          foreach ($candidate in $candidates) {
+            if (Test-Path (Join-Path $candidate 'Engine\Binaries\Win64\UnrealEditor.exe')) {
+              $found = $candidate
+              break
+            }
+          }
+          if (-not $found) {
+            Write-Host "::error title=UE_ROOT not found::No Unreal Engine install found on this runner. Install UE 5.4 on this PC or set the machine-wide UE_ROOT environment variable to the engine folder, then restart the runner service. See Docs/GITHUB_ACTIONS_RU.md"
+            exit 1
+          }
+          Write-Host "Using Unreal Engine at: $found"
+          "UE_ROOT=$found" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Check cooked map exists in the repo
+        shell: powershell
+        run: |
+          if (-not (Test-Path 'Content\Maps\MainCity.umap')) {
+            Write-Host "::error title=MainCity.umap missing::Create the level in the Unreal Editor (File > New Level > Empty, place ORPCityGenerator, Save As Content/Maps/MainCity), then commit Content\Maps\MainCity.umap and run this workflow again. See README step 3."
+            exit 1
+          }
+          Write-Host 'MainCity.umap found.'
+
+      - name: Generate Visual Studio project files
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & "$env:UE_ROOT\Engine\Binaries\DotNET\UnrealBuildTool\UnrealBuildTool.exe" -projectfiles -project="$PWD\OpenWorldRP.uproject" -game -rocket -progress
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Build editor module (Development)
+        shell: powershell
+        run: |
+          & "$env:UE_ROOT\Engine\Build\BatchFiles\Build.bat" OpenWorldRPEditor Win64 Development "-Project=$PWD\OpenWorldRP.uproject" -WaitMutex -NoHotReload
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Cook and package Android APK
+        shell: powershell
+        run: |
+          & "$env:UE_ROOT\Engine\Build\BatchFiles\RunUAT.bat" BuildCookRun -project="$PWD\OpenWorldRP.uproject" -noP4 -platform=Android "-clientconfig=$env:BUILD_CONFIGURATION" -build -cook -pak -stage -archive "-archivedirectory=$PWD\Build\AndroidAPK" "-map=$env:MAP_PATH" -compressed -iterative
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Report APK
+        shell: powershell
+        run: |
+          $apk = Get-ChildItem -Path 'Build\AndroidAPK' -Recurse -Filter '*.apk' | Select-Object -First 1
+          if (-not $apk) {
+            Write-Host "::error title=APK not produced::Packaging finished without an .apk under Build\AndroidAPK. Check the RunUAT log above."
+            exit 1
+          }
+          $hash = (Get-FileHash $apk.FullName -Algorithm SHA256).Hash
+          $sizeMb = [math]::Round($apk.Length / 1MB, 2)
+          "###APK ready`n`n- File: ``$($apk.Name)```n- Size: $sizeMb MB`n- SHA256: ``$hash```n`nDownload it from the **Artifacts** section of this run." | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+          Write-Host "APK: $($apk.FullName) ($sizeMb MB, SHA256 $hash)"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenWorldRP-Android-APK-${{ inputs.configuration }}
+          path: Build/AndroidAPK/**/*.apk
+          if-no-files-found: error
+          retention-days: 14
