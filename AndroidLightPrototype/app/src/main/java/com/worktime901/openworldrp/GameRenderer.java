@@ -206,7 +206,7 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         GLES20.glShaderSource(shader, source);
         GLES20.glCompileShader(shader);
         int[] status = new int[1];
-        GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status);
+        GLES20.glGetShaderiv(shader, GLES20.GL_COMPILE_STATUS, status, 0);
         if (status[0] == 0) {
             throw new RuntimeException("Shader compile failed: " + GLES20.glGetShaderInfoLog(shader));
         }
@@ -239,7 +239,7 @@ public class GameRenderer implements GLSurfaceView.Renderer {
         GLES20.glAttachShader(program, fs);
         GLES20.glLinkProgram(program);
         int[] linkStatus = new int[1];
-        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linkStatus);
+        GLES20.glGetProgramiv(program, GLES20.GL_LINK_STATUS, linkStatus, 0);
         if (linkStatus[0] == 0) {
             throw new RuntimeException("Program link failed: " + GLES20.glGetProgramInfoLog(program));
         }
@@ -326,8 +326,8 @@ public class GameRenderer implements GLSurfaceView.Renderer {
     private void toggleVehicle() {
         if (inVehicle) {
             inVehicle = false;
-            float latX = -Math.cos(Math.toRadians(carYawDeg));
-            float latZ = Math.sin(Math.toRadians(carYawDeg));
+            float latX = -(float) Math.cos(Math.toRadians(carYawDeg));
+            float latZ = (float) Math.sin(Math.toRadians(carYawDeg));
             playerX = carX + latX * 1.8f;
             playerZ = carZ + latZ * 1.8f;
             playerYawDeg = carYawDeg;
@@ -382,9 +382,9 @@ public class GameRenderer implements GLSurfaceView.Renderer {
             float speedFactor = clamp(Math.abs(carSpeed) / 10f, 0f, 1f);
             carYawDeg -= steer * 72f * speedFactor * dirSign * dt;
 
-            float rad = Math.toRadians(carYawDeg);
+            float rad = (float) Math.toRadians(carYawDeg);
             float[] moved = moveWithCollision(carX, carZ,
-                    Math.sin(rad) * carSpeed * dt,
+                    (float) Math.sin(rad) * carSpeed * dt,
                     Math.cos(rad) * carSpeed * dt, 1.35f);
             carX = moved[0];
             carZ = moved[1];
@@ -396,9 +396,9 @@ public class GameRenderer implements GLSurfaceView.Renderer {
             playerYawDeg -= steer * 150f * dt;
             float targetSpeed = inputForward ? 6.5f : (inputBack ? -3f : 0f);
             playerSpeed += (targetSpeed - playerSpeed) * Math.min(1f, dt * 10f);
-            float rad = Math.toRadians(playerYawDeg);
+            float rad = (float) Math.toRadians(playerYawDeg);
             float[] moved = moveWithCollision(playerX, playerZ,
-                    Math.sin(rad) * playerSpeed * dt,
+                    (float) Math.sin(rad) * playerSpeed * dt,
                     Math.cos(rad) * playerSpeed * dt, 0.5f);
             playerX = moved[0];
             playerZ = moved[1];
@@ -486,7 +486,7 @@ public class GameRenderer implements GLSurfaceView.Renderer {
             distance = 6.5f; height = 2.4f;
             headingDeg = playerYawDeg;
         }
-        float camYawRad = Math.toRadians(headingDeg) + cameraYawOffsetRad;
+        float camYawRad = (float) Math.toRadians(headingDeg) + cameraYawOffsetRad;
         float camHeight = height * (1f + cameraPitchOffset * 1.5f);
         float eyeX = targetX - (float) Math.sin(camYawRad) * distance;
         float eyeZ = targetZ - (float) Math.cos(camYawRad) * distance;
