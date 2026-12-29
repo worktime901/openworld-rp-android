@@ -1,0 +1,36 @@
+# Unreal Engine
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+.vs/
+.idea/
+*.sln
+*.vcxproj*
+*.xcworkspace/
+xcuserdata/
+*.code-workspace
+
+# Android build outputs
+*.apk
+*.aab
+Build/Android/
+Plugins/Android/*/Binaries/
+Plugins/Android/*/Intermediate/
+
+# Python/editor generated caches
+__pycache__/
+*.pyc
+
+# OS / editor noise
+.DS_Store
+Thumbs.db
+*.log
+
+# Secrets - never commit real keys/tokens/signing passwords
+*.jks
+*.keystore
+*.pem
+*.key
+.env
+Config/Signing.properties
