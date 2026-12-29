@@ -1,0 +1,150 @@
+name: Build Godot Android APK
+
+# Builds a real installable APK from the Godot 4.3 project in GodotGame/
+# using official export templates + Android SDK on a GitHub-hosted runner.
+# Mirrors the verified local export: JDK 17, SDK 34, generated keystore
+# injected into export_presets.cfg, editor settings patched headlessly.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "GodotGame/**"
+      - ".github/workflows/build-godot-apk.yml"
+
+env:
+  GODOT_VERSION: "4.3"
+  GODOT_FULL_VERSION: "4.3.stable"
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages (platform 34, build-tools 34)
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+          ls "$ANDROID_SDK_ROOT"
+
+      - name: Cache Godot export templates
+        id: templates-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates/4.3.stable
+          key: godot-templates-4.3-stable-v1
+
+      - name: Download Godot 4.3 + export templates
+        if: steps.templates-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          mkdir -p ~/.local/share/godot/export_templates/4.3.stable "$RUNNER_TEMP/godot"
+          curl -fsSL -o "$RUNNER_TEMP/godot/templates.tpz" \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_FULL_VERSION}_export_templates.tpz"
+          unzip -q "$RUNNER_TEMP/godot/templates.tpz" -d "$RUNNER_TEMP/godot/tpz"
+          cp -r "$RUNNER_TEMP/godot/tpz/templates/." ~/.local/share/godot/export_templates/4.3.stable/
+          ls ~/.local/share/godot/export_templates/4.3.stable/ | head
+
+      - name: Download Godot editor binary
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/godot"
+          if [ ! -x "$RUNNER_TEMP/godot/godot" ]; then
+            curl -fsSL -o "$RUNNER_TEMP/godot/godot.zip" \
+              "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_FULL_VERSION}_linux.x86_64.zip"
+            unzip -q "$RUNNER_TEMP/godot/godot.zip" -d "$RUNNER_TEMP/godot/bin"
+            cp "$RUNNER_TEMP/godot/bin/Godot_v${GODOT_FULL_VERSION}_linux.x86_64" "$RUNNER_TEMP/godot/godot"
+            chmod +x "$RUNNER_TEMP/godot/godot"
+          fi
+          "$RUNNER_TEMP/godot/godot" --version
+          echo "GODOT=$RUNNER_TEMP/godot/godot" >> "$GITHUB_ENV"
+
+      - name: Generate signing keystore
+        run: |
+          set -euo pipefail
+          keytool -genkeypair -keystore "$RUNNER_TEMP/owrp.keystore" \
+            -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=Android Debug, O=OpenWorldRP, C=UA"
+          # Inject keystore into the committed preset (paths are CI-local).
+          KS="$RUNNER_TEMP/owrp.keystore"
+          sed -i "s|keystore/debug=\".*\"|keystore/debug=\"$KS\"|" GodotGame/export_presets.cfg
+          sed -i "s|keystore/release=\".*\"|keystore/release=\"$KS\"|" GodotGame/export_presets.cfg
+          sed -i "s|keystore/debug_user=\".*\"|keystore/debug_user=\"androiddebugkey\"|" GodotGame/export_presets.cfg
+          sed -i "s|keystore/release_user=\".*\"|keystore/release_user=\"androiddebugkey\"|" GodotGame/export_presets.cfg
+          sed -i "s|keystore/debug_password=\".*\"|keystore/debug_password=\"android\"|" GodotGame/export_presets.cfg
+          sed -i "s|keystore/release_password=\".*\"|keystore/release_password=\"android\"|" GodotGame/export_presets.cfg
+          grep "^keystore" GodotGame/export_presets.cfg
+
+      - name: Import project (generates .godot + editor settings)
+        run: |
+          set -euo pipefail
+          mkdir -p GodotGame/build
+          "$GODOT" --headless --editor --path GodotGame --quit
+
+      - name: Point Godot editor settings at SDK + JDK
+        env:
+          ANDROID_SDK_ROOT: ${{ env.ANDROID_SDK_ROOT }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import glob, os, pathlib, re
+
+          sdk = os.environ["ANDROID_SDK_ROOT"]
+          jdk = os.environ["JAVA_HOME"]
+          candidates = sorted(glob.glob(os.path.expanduser("~/.config/godot/editor_settings-*.tres")))
+          if not candidates:
+              raise SystemExit("editor_settings-*.tres not found after editor import step")
+          f = pathlib.Path(candidates[-1])
+          s = f.read_text()
+
+          def set_key(text, key, value):
+              pat = re.compile(r'^' + re.escape(key) + r' = .*$', re.M)
+              line = f'{key} = "{value}"'
+              if pat.search(text):
+                  return pat.sub(line, text, count=1)
+              idx = text.find('[resource]')
+              assert idx != -1, "no [resource] section in editor settings"
+              end = text.find('\n', idx)
+              return text[:end+1] + line + '\n' + text[end+1:]
+
+          s = set_key(s, 'export/android/android_sdk_path', sdk)
+          s = set_key(s, 'export/android/java_sdk_path', jdk)
+          f.write_text(s)
+          print("patched", f)
+          PY
+          grep -E "android_sdk_path|java_sdk_path" ~/.config/godot/editor_settings-*.tres
+
+      - name: Export Android APK (release, signed)
+        run: |
+          set -euo pipefail
+          "$GODOT" --headless --path GodotGame --export-release "Android" "$RUNNER_TEMP/OpenWorldRP.apk"
+          ls -la "$RUNNER_TEMP/OpenWorldRP.apk"
+
+      - name: Verify APK signature and manifest
+        run: |
+          set -euo pipefail
+          APK="$RUNNER_TEMP/OpenWorldRP.apk"
+          "$ANDROID_SDK_ROOT/build-tools/34.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_SDK_ROOT/build-tools/34.0.0/aapt2" dump badging "$APK" \
+            | grep -E "^package:|sdkVersion|targetSdkVersion|launchable-activity|application-label:" || true
+          cp "$APK" "$GITHUB_WORKSPACE/OpenWorldRP.apk"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: OpenWorldRP-Godot-APK
+          path: OpenWorldRP.apk
+          retention-days: 30
