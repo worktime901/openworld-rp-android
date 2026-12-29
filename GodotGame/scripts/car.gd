@@ -47,33 +47,60 @@ func _ready() -> void:
 		controlled = false
 
 func _build_visuals() -> void:
-	var paint := BuildUtil.colored(body_color, 0.35)
-	paint.metallic = 0.55
-	var glass_mat := BuildUtil.colored(Color(0.07, 0.12, 0.20), 0.15)
-	var dark_mat := BuildUtil.colored(Color(0.08, 0.08, 0.09), 0.8)
-	var light_mat := BuildUtil.colored(Color(1.0, 0.92, 0.55), 0.4, 1.6)
-	var tail_mat := BuildUtil.colored(Color(0.85, 0.10, 0.12), 0.4, 1.2)
+	# Clear-coated metallic paint, tinted glass, chrome and trim.
+	var paint := BuildUtil.car_paint(body_color)
+	var paint_dark := BuildUtil.colored(body_color * Color(0.55, 0.55, 0.58), 0.35, 0.0, 0.45)
+	var glass_mat := BuildUtil.glass(Color(0.05, 0.09, 0.13, 0.72))
+	var trim := BuildUtil.colored(Color(0.05, 0.05, 0.06), 0.55)
+	var chrome := BuildUtil.colored(Color(0.82, 0.84, 0.88), 0.18, 0.0, 1.0)
+	var light_mat := BuildUtil.colored(Color(1.0, 0.94, 0.72), 0.25, 3.0)
+	var tail_mat := BuildUtil.colored(Color(0.90, 0.08, 0.10), 0.30, 2.4)
+	var plate := BuildUtil.colored(Color(0.92, 0.92, 0.88), 0.50)
 
 	var visual := Node3D.new()
 	visual.name = "Visual"
 	add_child(visual)
 
-	BuildUtil.make_box(visual, Vector3(0, 0.55, 0), Vector3(1.8, 0.55, 4.4), paint)
-	BuildUtil.make_box(visual, Vector3(0, 1.05, 0.25), Vector3(1.58, 0.52, 2.2), glass_mat)
-	BuildUtil.make_box(visual, Vector3(0, 0.38, -2.25), Vector3(1.82, 0.28, 0.18), dark_mat)
-	BuildUtil.make_box(visual, Vector3(0, 0.38, 2.25), Vector3(1.82, 0.28, 0.18), dark_mat)
-	for side in [-0.6, 0.6]:
-		BuildUtil.make_box(visual, Vector3(side, 0.72, -2.21), Vector3(0.42, 0.20, 0.06), light_mat)
-		BuildUtil.make_box(visual, Vector3(side, 0.72, 2.21), Vector3(0.42, 0.20, 0.06), tail_mat)
+	# Main body, underbody and side skirts.
+	BuildUtil.make_box(visual, Vector3(0, 0.56, 0), Vector3(1.84, 0.50, 4.44), paint)
+	BuildUtil.make_box(visual, Vector3(0, 0.36, 0), Vector3(1.90, 0.20, 3.96), trim)
+	for side in [-1.0, 1.0]:
+		BuildUtil.make_box(visual, Vector3(0.90 * side, 0.42, 0), Vector3(0.10, 0.18, 2.60), paint_dark)
+	# Hood and trunk sit lower than the roof line.
+	BuildUtil.make_box(visual, Vector3(0, 0.80, -1.52), Vector3(1.76, 0.18, 1.34), paint)
+	BuildUtil.make_box(visual, Vector3(0, 0.82, 1.72), Vector3(1.76, 0.20, 1.06), paint)
+	# Cabin: glass shell, painted roof, painted pillars.
+	BuildUtil.make_box(visual, Vector3(0, 1.10, 0.12), Vector3(1.66, 0.48, 2.02), glass_mat)
+	BuildUtil.make_box(visual, Vector3(0, 1.40, 0.18), Vector3(1.58, 0.10, 1.72), paint)
+	for side in [-1.0, 1.0]:
+		BuildUtil.make_box(visual, Vector3(0.82 * side, 1.10, -0.80), Vector3(0.06, 0.50, 0.10), paint_dark)
+		BuildUtil.make_box(visual, Vector3(0.82 * side, 1.10, 1.06), Vector3(0.06, 0.50, 0.14), paint_dark)
+	# Bumpers, grille and lights.
+	BuildUtil.make_box(visual, Vector3(0, 0.46, -2.26), Vector3(1.88, 0.34, 0.20), trim)
+	BuildUtil.make_box(visual, Vector3(0, 0.46, 2.26), Vector3(1.88, 0.34, 0.20), trim)
+	BuildUtil.make_box(visual, Vector3(0, 0.76, -2.30), Vector3(1.30, 0.20, 0.10), trim)
+	BuildUtil.make_box(visual, Vector3(0, 0.60, -2.31), Vector3(0.86, 0.14, 0.06), chrome)
+	for side in [-1.0, 1.0]:
+		BuildUtil.make_box(visual, Vector3(0.62 * side, 0.80, -2.28), Vector3(0.44, 0.18, 0.10), light_mat)
+		BuildUtil.make_box(visual, Vector3(0.62 * side, 0.82, 2.27), Vector3(0.46, 0.16, 0.08), tail_mat)
+		# Mirrors: small arm plus housing.
+		BuildUtil.make_box(visual, Vector3(0.94 * side, 1.04, -0.72), Vector3(0.14, 0.06, 0.06), trim)
+		BuildUtil.make_box(visual, Vector3(1.02 * side, 1.04, -0.76), Vector3(0.10, 0.12, 0.18), paint_dark)
+	# Exhaust and number plates.
+	BuildUtil.make_box(visual, Vector3(0.55, 0.32, 2.34), Vector3(0.12, 0.12, 0.10), chrome)
+	BuildUtil.make_box(visual, Vector3(0, 0.54, -2.37), Vector3(0.50, 0.13, 0.03), plate)
+	BuildUtil.make_box(visual, Vector3(0, 0.54, 2.37), Vector3(0.50, 0.13, 0.03), plate)
+	# Headlight beams. No shadows: cheap and stable on mobile GPUs.
+	for side in [-1.0, 1.0]:
 		var spot := SpotLight3D.new()
-		spot.position = Vector3(side, 0.8, -2.2)
-		spot.spot_range = 16.0
-		spot.spot_angle = 32.0
-		spot.light_energy = 0.55
+		spot.position = Vector3(0.62 * side, 0.82, -2.30)
+		spot.spot_range = 24.0
+		spot.spot_angle = 34.0
+		spot.spot_attenuation = 1.2
+		spot.light_energy = 0.8
+		spot.light_color = Color(1.0, 0.96, 0.86)
 		spot.shadow_enabled = false
 		visual.add_child(spot)
-	for side in [-1.0, 1.0]:
-		BuildUtil.make_box(visual, Vector3(0.98 * side, 1.05, -0.75), Vector3(0.08, 0.18, 0.30), dark_mat)
 
 func _build_wheels() -> void:
 	var tire_mat := BuildUtil.colored(Color(0.05, 0.05, 0.06), 0.95)
@@ -103,7 +130,7 @@ func _build_wheels() -> void:
 		else:
 			_rear_wheels.append(wheel)
 
-		# Visual: steer pivot -> spin node -> tire + hub + spoke. The pivot is
+		# Visual: steer pivot -> spin node -> tire + hub + spokes. The pivot is
 		# repositioned every physics frame from a ground raycast so the tire
 		# sits exactly on the road regardless of suspension compression.
 		var pivot := Node3D.new()
@@ -133,9 +160,13 @@ func _build_wheels() -> void:
 		hub.rotation_degrees.z = 90.0
 		spin.add_child(hub)
 
-		# One spoke so wheel rotation is visible.
+		# Five alloy spokes so the wheel rotation is clearly visible.
 		var spoke_out := 0.145 if spec[0] > 0.0 else -0.145
-		BuildUtil.make_box(spin, Vector3(spoke_out, 0, 0), Vector3(0.03, 0.30, 0.07), hub_mat)
+		for i in 5:
+			var spoke_root := Node3D.new()
+			spoke_root.rotation.x = deg_to_rad(72.0 * i)
+			spin.add_child(spoke_root)
+			BuildUtil.make_box(spoke_root, Vector3(spoke_out, 0, 0), Vector3(0.03, 0.30, 0.06), hub_mat)
 
 		_tire_pivots.append({"wheel": wheel, "pivot": pivot, "spin": spin})
 
