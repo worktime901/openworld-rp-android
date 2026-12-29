@@ -46,6 +46,8 @@ void AORPGameMode::PostLogin(APlayerController* NewPlayer)
 		{
 			State->ServerSetRPName(DesiredName);
 		}
+		// Apply configured starting balance (prototype: no accounts yet).
+		State->ServerSetMoney(StartingMoney);
 	}
 
 	FORPChatMessage Welcome;

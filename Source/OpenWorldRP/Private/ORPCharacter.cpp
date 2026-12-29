@@ -227,12 +227,29 @@ void AORPCharacter::ServerEnterVehicle(AORPVehicle* Vehicle)
 	ForceNetUpdate();
 }
 
-void AORPCharacter::ServerExitVehicle()
+void AORPCharacter::OnRep_CurrentVehicle()
+{
+	// Remote clients do not reliably get bHidden/collision changes of a pawn
+	// that is no longer possessed, so visibility follows the replicated seat.
+	const bool bSeated = CurrentVehicle.IsValid();
+	SetActorHiddenInGame(bSeated);
+	if (GetCapsuleComponent())
+	{
+		GetCapsuleComponent()->SetCollisionEnabled(bSeated ? ECollisionEnabled::NoCollision : ECollisionEnabled::QueryAndPhysics);
+	}
+}
+
+void AORPCharacter::ServerExitVehicle(APlayerController* RequestingController)
 {
 	if (!HasAuthority() || !IsInVehicle()) return;
 
 	AORPVehicle* Vehicle = CurrentVehicle.Get();
-	APlayerController* PC = Cast<APlayerController>(GetController());
+	// While seated the vehicle is possessed, so this character's Controller
+	// pointer is cleared. Resolve the controller from the explicit argument
+	// first, then from the vehicle's driver controller.
+	APlayerController* PC = RequestingController ? RequestingController : nullptr;
+	if (!PC && Vehicle) PC = Vehicle->GetDriverController();
+	if (!PC) PC = Cast<APlayerController>(GetController());
 	if (!Vehicle || !PC) return;
 
 	const FVector ExitLocation = Vehicle->GetActorLocation() + Vehicle->GetActorRightVector() * 220.0f + FVector(0.0f, 0.0f, 40.0f);

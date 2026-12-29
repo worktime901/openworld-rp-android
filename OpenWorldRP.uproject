@@ -25,6 +25,10 @@
 		{
 			"Name": "OnlineSubsystem",
 			"Enabled": true
+		},
+		{
+			"Name": "OnlineSubsystemNull",
+			"Enabled": true
 		}
 	]
 }

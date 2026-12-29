@@ -41,6 +41,7 @@ public:
 	// ---- Server-only mutators (checked with HasAuthority) ----
 	void ServerSetRPName(const FString& NewName);
 	bool ServerAddMoney(int32 Amount);
+	void ServerSetMoney(int32 Amount);
 	bool ServerRemoveMoney(int32 Amount);
 	void ServerAddExperience(int32 Amount);
 	void ServerSetJob(EORPJob NewJob);

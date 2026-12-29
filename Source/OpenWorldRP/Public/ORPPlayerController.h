@@ -27,6 +27,9 @@ public:
 	/** Called from HUD buttons / E key on the owning client. */
 	void RequestInteractPressed();
 
+	/** Sends the HUD chat box text (if open) and closes it. */
+	void SubmitChatInput();
+
 	/** Called by PlayerState OnRep and GameMode. */
 	void RefreshHUDStatics();
 

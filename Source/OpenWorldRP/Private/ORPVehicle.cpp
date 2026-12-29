@@ -1,7 +1,11 @@
 #include "ORPVehicle.h"
 #include "ORPCharacter.h"
+#include "Camera/CameraComponent.h"
+#include "Components/InputComponent.h"
+#include "Components/SceneComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
+#include "GameFramework/SpringArmComponent.h"
 #include "Net/UnrealNetwork.h"
 #include "UObject/ConstructorHelpers.h"
 
@@ -12,19 +16,40 @@ AORPVehicle::AORPVehicle()
 	SetReplicateMovement(true);
 	SetNetUpdateFrequency(25.0f);
 
+	// Unscaled root: attaching parts to the scaled body mesh would multiply
+	// their offsets/sizes and put the wheels metres away from the car.
+	VehicleRoot = CreateDefaultSubobject<USceneComponent>(TEXT("VehicleRoot"));
+	VehicleRoot->SetMobility(EComponentMobility::Movable);
+	RootComponent = VehicleRoot.Get();
+
+	// Chase camera: without this the possessed vehicle pawn has no camera and
+	// the driver sees the world from a pawn-origin view inside the car.
+	CameraBoom = CreateDefaultSubobject<USpringArmComponent>(TEXT("CameraBoom"));
+	CameraBoom->SetupAttachment(VehicleRoot);
+	CameraBoom->TargetArmLength = 650.0f;
+	CameraBoom->bUsePawnControlRotation = true;
+	CameraBoom->SocketOffset = FVector(0.0f, 0.0f, 190.0f);
+	CameraBoom->bEnableCameraLag = true;
+	CameraBoom->CameraLagSpeed = 6.0f;
+
+	FollowCamera = CreateDefaultSubobject<UCameraComponent>(TEXT("FollowCamera"));
+	FollowCamera->SetupAttachment(CameraBoom, USpringArmComponent::SocketName);
+	FollowCamera->bUsePawnControlRotation = false;
+
 	BodyMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("BodyMesh"));
+	BodyMesh->SetupAttachment(VehicleRoot);
 	BodyMesh->SetMobility(EComponentMobility::Movable);
-	RootComponent = BodyMesh;
 	BodyMesh->SetCollisionEnabled(ECollisionEnabled::QueryAndPhysics);
 	BodyMesh->SetCollisionProfileName(TEXT("BlockAll"));
 	BodyMesh->SetRelativeScale3D(FVector(4.4f, 1.8f, 0.65f));
 	BodyMesh->SetRelativeLocation(FVector(0.0f, 0.0f, 55.0f));
 
 	CabinMesh = CreateDefaultSubobject<UStaticMeshComponent>(TEXT("CabinMesh"));
-	CabinMesh->SetupAttachment(BodyMesh);
+	CabinMesh->SetupAttachment(VehicleRoot);
 	CabinMesh->SetMobility(EComponentMobility::Movable);
+	CabinMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
 	CabinMesh->SetRelativeScale3D(FVector(2.2f, 1.6f, 0.55f));
-	CabinMesh->SetRelativeLocation(FVector(-20.0f, 0.0f, 55.0f));
+	CabinMesh->SetRelativeLocation(FVector(-20.0f, 0.0f, 115.0f));
 
 	static const TCHAR* WheelNames[4] = { TEXT("WheelFL"), TEXT("WheelFR"), TEXT("WheelRL"), TEXT("WheelRR") };
 	for (int32 i = 0; i < 4; ++i)
@@ -40,8 +65,58 @@ AORPVehicle::AORPVehicle()
 		const float Y = (i % 2 == 0) ? 85.0f : -85.0f;
 		Wheel->SetRelativeLocation(FVector(X, Y, 35.0f));
 		WheelMeshes.Add(Wheel);
-		if (i < 2) FrontWheelMeshes.Add(Wheel);
 	}
+}
+
+void AORPVehicle::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
+{
+	Super::SetupPlayerInputComponent(PlayerInputComponent);
+	if (!PlayerInputComponent) return;
+
+	PlayerInputComponent->BindAxis("MoveForward", this, &AORPVehicle::ThrottleAxisInput);
+	PlayerInputComponent->BindAxis("MoveRight", this, &AORPVehicle::SteeringAxisInput);
+	PlayerInputComponent->BindAxis("Turn", this, &AORPVehicle::TurnInput);
+	PlayerInputComponent->BindAxis("LookUp", this, &AORPVehicle::LookUpInput);
+	PlayerInputComponent->BindAction("Handbrake", IE_Pressed, this, &AORPVehicle::HandbrakePressed);
+	PlayerInputComponent->BindAction("Handbrake", IE_Released, this, &AORPVehicle::HandbrakeReleased);
+}
+
+void AORPVehicle::ThrottleAxisInput(float Value)
+{
+	if (IsLocallyControlled()) LocalThrottleInput = Value;
+}
+
+void AORPVehicle::SteeringAxisInput(float Value)
+{
+	if (IsLocallyControlled()) LocalSteeringInput = Value;
+}
+
+void AORPVehicle::TurnInput(float Value)
+{
+	if (!IsLocallyControlled()) return;
+	if (APlayerController* PC = Cast<APlayerController>(Controller))
+	{
+		PC->AddYawInput(Value);
+	}
+}
+
+void AORPVehicle::LookUpInput(float Value)
+{
+	if (!IsLocallyControlled()) return;
+	if (APlayerController* PC = Cast<APlayerController>(Controller))
+	{
+		PC->AddPitchInput(Value);
+	}
+}
+
+void AORPVehicle::HandbrakePressed()
+{
+	if (IsLocallyControlled()) bLocalHandbrake = true;
+}
+
+void AORPVehicle::HandbrakeReleased()
+{
+	if (IsLocallyControlled()) bLocalHandbrake = false;
 }
 
 void AORPVehicle::BeginPlay()
@@ -57,9 +132,9 @@ void AORPVehicle::BeginPlay()
 	}
 	if (CylinderMesh.Succeeded())
 	{
-		for (UStaticMeshComponent* Wheel : WheelMeshes)
+		for (const TObjectPtr<UStaticMeshComponent>& WheelPtr : WheelMeshes)
 		{
-			if (Wheel) Wheel->SetStaticMesh(CylinderMesh.Object);
+			if (WheelPtr) WheelPtr->SetStaticMesh(CylinderMesh.Object);
 		}
 	}
 }
@@ -139,15 +214,20 @@ void AORPVehicle::IntegrateMovement(float DeltaSeconds)
 
 	// Drag + rolling resistance.
 	CurrentSpeed -= CurrentSpeed * 0.35f * DeltaSeconds;
+
 	if (bHandbrake)
 	{
-		const float Sign = (CurrentSpeed >= 0.0f) ? -1.0f : 1.0f;
-		CurrentSpeed += Sign * BrakeDecelCmS2 * 1.4f * DeltaSeconds;
-		if (FMath::Sign(CurrentSpeed) != FMath::Sign(CurrentSpeed - Sign * BrakeDecelCmS2 * 1.4f * DeltaSeconds))
+		const float Decel = BrakeDecelCmS2 * 1.4f * DeltaSeconds;
+		if (FMath::Abs(CurrentSpeed) <= Decel)
 		{
 			CurrentSpeed = 0.0f;
 		}
+		else
+		{
+			CurrentSpeed += (CurrentSpeed > 0.0f ? -Decel : Decel);
+		}
 	}
+
 	CurrentSpeed = FMath::Clamp(CurrentSpeed, -MaxSpeedCmS * 0.35f, MaxSpeedCmS);
 
 	// Steering weakens at high speed (arcade stability).
@@ -173,10 +253,11 @@ void AORPVehicle::UpdateWheelVisuals(float DeltaSeconds)
 {
 	WheelSpinAngle += (CurrentSpeed * DeltaSeconds) / 35.0f; // wheel radius ~35 cm
 
-	for (UStaticMeshComponent* Wheel : WheelMeshes)
+	for (int32 WheelIndex = 0; WheelIndex < WheelMeshes.Num(); ++WheelIndex)
 	{
+		UStaticMeshComponent* Wheel = WheelMeshes[WheelIndex].Get();
 		if (!Wheel) continue;
-		const bool bFront = FrontWheelMeshes.Contains(Wheel);
+		const bool bFront = WheelIndex < 2;
 		const float Yaw = bFront ? SteeringAngle : 0.0f;
 		Wheel->SetRelativeRotation(FRotator(90.0f + WheelSpinAngle, Yaw, 0.0f));
 	}

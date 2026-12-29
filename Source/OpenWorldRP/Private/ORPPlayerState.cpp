@@ -53,11 +53,19 @@ void AORPPlayerState::ServerSetRPName(const FString& NewName)
 
 bool AORPPlayerState::ServerAddMoney(int32 Amount)
 {
-	if (!HasAuthority() || Amount == 0) return false;
+	if (!HasAuthority() || Amount <= 0) return false;
 	Money = FMath::Max(0, Money + Amount);
 	ForceNetUpdate();
 	NotifyOwnerHUD();
 	return true;
+}
+
+void AORPPlayerState::ServerSetMoney(int32 Amount)
+{
+	if (!HasAuthority()) return;
+	Money = FMath::Max(0, Amount);
+	ForceNetUpdate();
+	NotifyOwnerHUD();
 }
 
 bool AORPPlayerState::ServerRemoveMoney(int32 Amount)

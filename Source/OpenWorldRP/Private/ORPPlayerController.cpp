@@ -44,9 +44,9 @@ void AORPPlayerController::PlayerTick(float DeltaTime)
 		if (VehicleInputSendTimer <= 0.0f)
 		{
 			VehicleInputSendTimer = 0.05f; // 20 Hz input, server integrates at its tick
-			const float Throttle = GetInputAxisValue(TEXT("MoveForward"));
-			const float Steering = GetInputAxisValue(TEXT("MoveRight"));
-			const bool bHandbrake = IsInputKeyDown(EKeys::Space);
+			const float Throttle = Vehicle->GetLocalThrottleInput(); // cached by vehicle bindings
+			const float Steering = Vehicle->GetLocalSteeringInput();
+			const bool bHandbrake = Vehicle->IsLocalHandbrake();
 			ServerSetVehicleInput(Throttle, Steering, bHandbrake);
 		}
 	}
@@ -76,19 +76,26 @@ void AORPPlayerController::AddLocalChatLine(const FString& Line)
 
 void AORPPlayerController::ToggleChatInput()
 {
-	// If the box is open and has text, Enter/T sends it; otherwise it opens.
+	// If the box is open, Enter/T submits it; otherwise it opens.
 	if (AORPHUD* HUD = GetORPHUD())
 	{
 		if (HUD->GetORPWidget() && HUD->GetORPWidget()->IsChatInputOpen())
 		{
-			SendChatInputIfOpen();
-			HUD->ToggleChatInput(); // close
+			SubmitChatInput();
 		}
 		else
 		{
 			HUD->ToggleChatInput(); // open
 		}
 	}
+}
+
+void AORPPlayerController::SubmitChatInput()
+{
+	AORPHUD* HUD = GetORPHUD();
+	if (!HUD || !HUD->GetORPWidget() || !HUD->GetORPWidget()->IsChatInputOpen()) return;
+	SendChatInputIfOpen();
+	HUD->ToggleChatInput(); // close
 }
 
 void AORPPlayerController::SendChatInputIfOpen()
@@ -143,14 +150,14 @@ void AORPPlayerController::ServerRequestInteract_Implementation()
 		}
 		else
 		{
-			Character->ServerExitVehicle();
+			Character->ServerExitVehicle(this);
 		}
 	}
 	else if (AORPVehicle* Vehicle = Cast<AORPVehicle>(GetPawn()))
 	{
 		if (AORPCharacter* Driver = Vehicle->GetDriverCharacter())
 		{
-			Driver->ServerExitVehicle();
+			Driver->ServerExitVehicle(this);
 		}
 	}
 }

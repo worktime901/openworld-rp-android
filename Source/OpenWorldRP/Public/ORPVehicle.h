@@ -5,6 +5,8 @@
 #include "ORPVehicle.generated.h"
 
 class USceneComponent;
+class USpringArmComponent;
+class UCameraComponent;
 class UStaticMeshComponent;
 class AORPCharacter;
 class APlayerController;
@@ -19,6 +21,8 @@ class APlayerController;
  *    works in an empty level without any imported mesh. Replace components
  *    (or subclass in Blueprint) with a real SkeletalMesh + ChaosVehicle later.
  *  - Speed/steering/fuel are replicated; wheels are spun locally for visuals.
+ *  - Has its own chase camera + input bindings, because while driving the
+ *    possessed pawn is the vehicle, not the character.
  */
 UCLASS(BlueprintType, Blueprintable)
 class AORPVehicle : public APawn
@@ -29,7 +33,16 @@ public:
 	AORPVehicle();
 
 	virtual void Tick(float DeltaSeconds) override;
+	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	// Local (owning client) cached input, filled by bound axes while driving.
+	// AORPPlayerController polls these and forwards them to the server -
+	// polling GetInputAxisValue in the controller is unreliable because axis
+	// bindings belong to whichever pawn is currently possessed.
+	float GetLocalThrottleInput() const { return LocalThrottleInput; }
+	float GetLocalSteeringInput() const { return LocalSteeringInput; }
+	bool IsLocalHandbrake() const { return bLocalHandbrake; }
 
 	// Server sets the last received driver input (called from PlayerController RPC).
 	void ServerSetDriverInput(float Throttle, float Steering, bool bHandbrake);
@@ -54,9 +67,24 @@ public:
 
 protected:
 	virtual void BeginPlay() override;
-	void BuildVisualMeshes();
 	void IntegrateMovement(float DeltaSeconds);
 	void UpdateWheelVisuals(float DeltaSeconds);
+
+	void ThrottleAxisInput(float Value);
+	void SteeringAxisInput(float Value);
+	void TurnInput(float Value);
+	void LookUpInput(float Value);
+	void HandbrakePressed();
+	void HandbrakeReleased();
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ORP|Vehicle")
+	TObjectPtr<USceneComponent> VehicleRoot;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ORP|Vehicle")
+	TObjectPtr<USpringArmComponent> CameraBoom;
+
+	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ORP|Vehicle")
+	TObjectPtr<UCameraComponent> FollowCamera;
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ORP|Vehicle")
 	TObjectPtr<UStaticMeshComponent> BodyMesh;
@@ -66,9 +94,6 @@ protected:
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ORP|Vehicle")
 	TArray<TObjectPtr<UStaticMeshComponent>> WheelMeshes;
-
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ORP|Vehicle")
-	TArray<TObjectPtr<UStaticMeshComponent>> FrontWheelMeshes;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ORP|Vehicle")
 	FString DisplayName = TEXT("Sedan");
@@ -95,6 +120,11 @@ protected:
 	float LastThrottle = 0.0f;
 	float LastSteering = 0.0f;
 	bool bHandbrake = false;
+
+	// Owning-client cached input (bound axes while driving).
+	float LocalThrottleInput = 0.0f;
+	float LocalSteeringInput = 0.0f;
+	bool bLocalHandbrake = false;
 
 	UPROPERTY(Replicated)
 	TWeakObjectPtr<APlayerController> DriverController;

@@ -94,13 +94,14 @@ void UORPHUDWidget::BuildUI()
 	// Chat input row (hidden until Enter/T).
 	ChatInputBox = WidgetTree->ConstructWidget<UEditableTextBox>(UEditableTextBox::StaticClass(), TEXT("ChatInput"));
 	ChatInputBox->SetHintText(FText::FromString(TEXT("Сообщение / команда (/help)...")));
+	ChatInputBox->OnTextCommitted.AddLambda([this](const FText& Text, ETextCommit::Type CommitType) { (void)Text; if (CommitType == ETextCommit::OnEnter) { if (AORPPlayerController* PC = GetORPController()) PC->SubmitChatInput(); } });
 	ChatInputBox->SetVisibility(ESlateVisibility::Collapsed);
 	AddToCanvas(ChatInputBox, Root, FVector2D(0, 1), FVector2D(0, 1), FVector2D(16, -54), FVector2D(480, -12));
 
 	ChatSendButton = MakeButton(WidgetTree, TEXT("ChatSend"), TEXT("Send"));
 	ChatSendButton->SetVisibility(ESlateVisibility::Collapsed);
 	AddToCanvas(ChatSendButton, Root, FVector2D(0, 1), FVector2D(0, 1), FVector2D(488, -54), FVector2D(574, -12));
-	ChatSendButton->OnClicked.AddLambda([this]() { ToggleChatInput(); });
+	ChatSendButton->OnClicked.AddLambda([this]() { if (AORPPlayerController* PC = GetORPController()) PC->SubmitChatInput(); });
 
 	// Context prompt above the buttons (enter vehicle etc).
 	PromptText = MakeLabel(WidgetTree, TEXT("Prompt"), TEXT(""), 17, FLinearColor(1.0f, 0.9f, 0.35f));

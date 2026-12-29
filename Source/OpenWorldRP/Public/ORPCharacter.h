@@ -33,7 +33,14 @@ public:
 
 	// Server-side seat helpers (called by PlayerController).
 	void ServerEnterVehicle(AORPVehicle* Vehicle);
-	void ServerExitVehicle();
+	// While seated this character is not possessed (GetController() may be null),
+	// so the controller is passed explicitly / resolved from the vehicle driver.
+	void ServerExitVehicle(APlayerController* RequestingController = nullptr);
+
+	// Touch input (BindTouch targets; public so the input component can bind them).
+	void TouchPressed(ETouchIndex::Type FingerIndex, FVector Location, bool bIsPressed, int32 DeviceIndex);
+	void TouchReleased(ETouchIndex::Type FingerIndex, FVector Location, bool bIsPressed, int32 DeviceIndex);
+	void TouchMoved(ETouchIndex::Type FingerIndex, FVector Location, bool bIsPressed, int32 DeviceIndex);
 
 	// Camera-relative movement input (also used by touch joystick logic).
 	void MoveForwardInput(float Value);
@@ -52,10 +59,8 @@ protected:
 	virtual void BeginPlay() override;
 	void TryLoadTemplateMesh();
 
-	// Touch input (BindTouch targets). FingerIndex/Location follow UE touch events.
-	void TouchPressed(ETouchIndex::Type FingerIndex, FVector Location, bool bIsPressed, int32 DeviceIndex);
-	void TouchReleased(ETouchIndex::Type FingerIndex, FVector Location, bool bIsPressed, int32 DeviceIndex);
-	void TouchMoved(ETouchIndex::Type FingerIndex, FVector Location, bool bIsPressed, int32 DeviceIndex);
+	UFUNCTION()
+	void OnRep_CurrentVehicle();
 
 	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "ORP|Camera")
 	TObjectPtr<USpringArmComponent> CameraBoom;
@@ -72,7 +77,7 @@ protected:
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "ORP|Movement")
 	float InteractDistanceCm = 400.0f;
 
-	UPROPERTY(Replicated, BlueprintReadOnly, Category = "ORP|Vehicle")
+	UPROPERTY(ReplicatedUsing=OnRep_CurrentVehicle, BlueprintReadOnly, Category = "ORP|Vehicle")
 	TWeakObjectPtr<AORPVehicle> CurrentVehicle;
 
 	bool bIsSprinting = false;
