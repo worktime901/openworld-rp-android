@@ -1,7 +1,7 @@
 name: Build Light APK (native, GitHub-hosted)
 
 # Builds the lightweight native Android prototype (AndroidLightPrototype/)
-# into an installable APK on a free GitHub-hosted Ubuntu runner.
+# into a signed, installable RELEASE APK on a free GitHub-hosted Ubuntu runner.
 # NOTE: this is NOT the Unreal Engine 5 build - UE5 cannot be compiled on
 # GitHub-hosted runners (no engine installed; Epic containers are Linux-only).
 # The UE5 project in the repo root is built locally / on a self-hosted runner
@@ -24,7 +24,7 @@ concurrency:
 
 jobs:
   build-apk:
-    name: Build Light APK
+    name: Build Light APK (release)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -45,18 +45,18 @@ jobs:
           echo "$RUNNER_TEMP/gradle-8.9/bin" >> "$GITHUB_PATH"
           gradle --version
 
-      - name: Build debug APK
+      - name: Build release APK (signed v1+v2, zipaligned)
         working-directory: AndroidLightPrototype
-        run: gradle :app:assembleDebug --stacktrace --no-daemon
+        run: gradle :app:assembleRelease --stacktrace --no-daemon
 
       - name: Report APK
         run: |
-          APK=$(find AndroidLightPrototype/app/build/outputs/apk/debug -name '*.apk' | head -1)
+          APK=$(find AndroidLightPrototype/app/build/outputs/apk/release -name '*.apk' | head -1)
           test -n "$APK"
           SIZE=$(du -h "$APK" | cut -f1)
           SHA=$(sha256sum "$APK" | cut -d' ' -f1)
           {
-            echo "### Light APK ready"
+            echo "### Light APK (release) ready"
             echo ""
             echo "- File: \`$(basename "$APK")\`"
             echo "- Size: $SIZE"
@@ -65,11 +65,17 @@ jobs:
             echo "Download it from the **Artifacts** section of this run (OpenWorldRP-Light-APK)."
           } >> "$GITHUB_STEP_SUMMARY"
           ls -lh "$APK"
+          # Fail loudly if the APK somehow lost its signature files.
+          if ! unzip -l "$APK" | grep -q 'META-INF/.*\\.SF'; then
+            echo "::error title=APK signature missing::Release APK has no META-INF/*.SF signature - refusing to publish an uninstallable build."
+            exit 1
+          fi
+          echo "Signature (META-INF/*.SF) present."
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: OpenWorldRP-Light-APK
-          path: AndroidLightPrototype/app/build/outputs/apk/debug/*.apk
+          path: AndroidLightPrototype/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 30

@@ -8,10 +8,21 @@ android {
 
     defaultConfig {
         applicationId 'com.worktime901.openworldrp'
-        minSdk 26
+        // Android 5.0+ - the previous build required Android 8+, which blocked
+        // installs on older devices.
+        minSdk 21
         targetSdk 34
-        versionCode 1
-        versionName '0.1.0-light'
+        versionCode 2
+        versionName '0.2.0-full'
+    }
+
+    signingConfigs {
+        debug {
+            // Sign with BOTH schemes so the APK installs on every Android version
+            // (v2-only signing is rejected on some older devices/OEM installers).
+            v1SigningEnabled true
+            v2SigningEnabled true
+        }
     }
 
     buildTypes {
@@ -20,6 +31,9 @@ android {
         }
         release {
             minifyEnabled false
+            // Release APK signed with the debug key: installable as-is,
+            // zip-aligned and signed (v1+v2) by the Android Gradle plugin.
+            signingConfig signingConfigs.debug
         }
     }
 
